@@ -1,0 +1,39 @@
+name: MA Sports API-free draft test
+on:
+  push:
+    branches: [masports/content-agent]
+    paths:
+      - '.github/workflows/masports-api-free-test.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Send test draft to WordPress
+        env:
+          WP_USER: ${{ secrets.WP_USER }}
+          WP_APP_PASSWORD: ${{ secrets.WP_APP_PASSWORD }}
+        run: |
+          python - <<'PY'
+          import json, os, urllib.request, urllib.error, base64
+          with open('masports-agent/inbox/connection-test.json', encoding='utf-8') as f:
+              data = json.load(f)
+          data['status'] = 'draft'
+          token = base64.b64encode((os.environ['WP_USER'] + ':' + os.environ['WP_APP_PASSWORD']).encode()).decode()
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect())
+          req = urllib.request.Request('https://masports.ir/wp-json/wp/v2/posts', data=json.dumps(data).encode(), headers={'Authorization':'Basic '+token,'Content-Type':'application/json'}, method='POST')
+          try:
+              with opener.open(req, timeout=40) as res:
+                  post = json.load(res)
+                  assert post['status'] == 'draft'
+                  print('Draft created:', post['id'])
+          except urllib.error.HTTPError as e:
+              print('WordPress HTTP status:', e.code)
+              raise SystemExit(1)
+          PY
